@@ -11,13 +11,20 @@ import {
 } from "../services/asyncJobService.js";
 
 import {
-  createHttpError,
   getJobId,
   requireJSON,
-  methodNotAllowed,
-  validateSkills,
-  validateUpdates
+  methodNotAllowed
 } from "../utils/routeUtils.js";
+
+import {
+  validateJobQuery,
+  validateCreateJob,
+  validateUpdateJob
+} from "../validators/jobValidator.js";
+
+import {
+  paginate
+} from "../utils/pagination.js";
 
 const router = express.Router();
 
@@ -38,7 +45,7 @@ router.route("/active")
   .all(methodNotAllowed("GET, HEAD"));
 
 // =====================================
-// 2. GET INACTIVE JOBS - NEW
+// 2. GET INACTIVE JOBS
 // =====================================
 
 router.route("/inactive")
@@ -58,7 +65,7 @@ router.route("/inactive")
   .all(methodNotAllowed("GET, HEAD"));
 
 // =====================================
-// 3. GET ALL AVAILABLE SKILLS - NEW
+// 3. GET AVAILABLE SKILLS
 // =====================================
 
 router.route("/skills")
@@ -69,9 +76,7 @@ router.route("/skills")
       job => job.skills
     );
 
-    const uniqueSkills = [
-      ...new Set(allSkills)
-    ];
+    const uniqueSkills = [...new Set(allSkills)];
 
     uniqueSkills.sort(
       (a, b) => a.localeCompare(b)
@@ -99,8 +104,7 @@ router.route("/stats")
       job => job.isActive
     ).length;
 
-    const inactiveJobs =
-      totalJobs - activeJobs;
+    const inactiveJobs = totalJobs - activeJobs;
 
     const salaries = jobs.map(
       job => job.salary
@@ -111,30 +115,27 @@ router.route("/stats")
       0
     );
 
-    const averageSalary =
-      totalJobs === 0
-        ? 0
-        : totalSalary / totalJobs;
-
-    const highestSalary =
-      totalJobs === 0
-        ? 0
-        : Math.max(...salaries);
-
-    const lowestSalary =
-      totalJobs === 0
-        ? 0
-        : Math.min(...salaries);
-
     res.status(200).json({
       success: true,
       data: {
         totalJobs,
         activeJobs,
         inactiveJobs,
-        averageSalary,
-        highestSalary,
-        lowestSalary
+
+        averageSalary:
+          totalJobs === 0
+            ? 0
+            : totalSalary / totalJobs,
+
+        highestSalary:
+          totalJobs === 0
+            ? 0
+            : Math.max(...salaries),
+
+        lowestSalary:
+          totalJobs === 0
+            ? 0
+            : Math.min(...salaries)
       }
     });
   })
@@ -148,124 +149,105 @@ router.route("/")
 
   // GET /api/jobs
   .get(async (req, res) => {
+
+    // Step 1: Validate query parameters
+    const filters = validateJobQuery(req.query);
+
+    // Step 2: Fetch jobs
     let jobs = await fetchAllJobs();
 
-    const {
-      skill,
-      search,
-      company,
-      minSalary,
-      sort
-    } = req.query;
+    // Step 3: Apply filters
 
-    // Validate query parameter types
-    for (const value of [
-      skill,
-      search,
-      company,
-      minSalary,
-      sort
-    ]) {
-      if (
-        value !== undefined &&
-        typeof value !== "string"
-      ) {
-        throw createHttpError(
-          400,
-          "Invalid query parameter"
-        );
-      }
-    }
-
-    // Filter by skill
-    if (skill) {
+    if (filters.skill) {
       jobs = jobs.filter(job =>
-        job.skills.some(jobSkill =>
-          jobSkill.toLowerCase() ===
-          skill.trim().toLowerCase()
+        job.skills.some(skill =>
+          skill.trim().toLowerCase() === filters.skill
         )
       );
     }
 
-    // Search by title
-    if (search) {
+    if (filters.search) {
       jobs = jobs.filter(job =>
         job.title.toLowerCase().includes(
-          search.trim().toLowerCase()
+          filters.search
         )
       );
     }
 
-    // Filter by company
-    if (company?.trim()) {
+    if (filters.company) {
       jobs = jobs.filter(job =>
-        job.company.toLowerCase() ===
-        company.trim().toLowerCase()
+        job.company.trim().toLowerCase() ===
+        filters.company
       );
     }
 
-    // Filter by minimum salary
-    if (minSalary !== undefined) {
-      const salary = Number(minSalary);
-
-      if (
-        !minSalary.trim() ||
-        !Number.isFinite(salary) ||
-        salary < 0
-      ) {
-        throw createHttpError(
-          400,
-          "Invalid minimum salary"
-        );
-      }
-
-      jobs = jobs.filter(
-        job => job.salary >= salary
+    if (filters.minSalary !== undefined) {
+      jobs = jobs.filter(job =>
+        job.salary >= filters.minSalary
       );
     }
 
-    // Sort by salary
-    if (sort === "salary_asc") {
+    if (filters.maxSalary !== undefined) {
+      jobs = jobs.filter(job =>
+        job.salary <= filters.maxSalary
+      );
+    }
+
+    if (filters.isActive !== undefined) {
+      jobs = jobs.filter(job =>
+        job.isActive === filters.isActive
+      );
+    }
+
+    // Step 4: Sort matching jobs
+
+    if (filters.sort === "salary_asc") {
       jobs = [...jobs].sort(
         (a, b) => a.salary - b.salary
       );
-    } else if (sort === "salary_desc") {
+    }
+
+    else if (filters.sort === "salary_desc") {
       jobs = [...jobs].sort(
         (a, b) => b.salary - a.salary
       );
-    } else if (sort !== undefined) {
-      throw createHttpError(
-        400,
-        "Invalid sorting option"
+    }
+
+    else if (filters.sort === "title_asc") {
+      jobs = [...jobs].sort(
+        (a, b) => a.title.localeCompare(b.title)
       );
     }
 
+    else if (filters.sort === "title_desc") {
+      jobs = [...jobs].sort(
+        (a, b) => b.title.localeCompare(a.title)
+      );
+    }
+
+    // Step 5: Apply pagination
+    const result = paginate(
+      jobs,
+      filters.page,
+      filters.limit
+    );
+
+    // Step 6: Send response
     res.status(200).json({
       success: true,
-      count: jobs.length,
-      data: jobs
+      count: result.data.length,
+      pagination: result.pagination,
+      data: result.data
     });
   })
 
   // POST /api/jobs
   .post(requireJSON, async (req, res) => {
-    const jobData = req.body;
 
-    if (
-      !jobData ||
-      typeof jobData !== "object" ||
-      Array.isArray(jobData)
-    ) {
-      throw createHttpError(
-        400,
-        "Invalid job data"
-      );
-    }
+    // Validate and sanitize body
+    const jobData = validateCreateJob(req.body);
 
-    if (Object.hasOwn(jobData, "skills")) {
-      validateSkills(jobData.skills);
-    }
-
+    // Execute business logic
     const job = await saveJob(jobData);
 
     res.location(`/api/jobs/${job.id}`);
@@ -280,7 +262,7 @@ router.route("/")
   .all(methodNotAllowed("GET, HEAD, POST"));
 
 // =====================================
-// 6. GET SPECIFIC JOB SKILLS - NEW
+// 6. GET SPECIFIC JOB SKILLS
 // =====================================
 
 router.route("/:id/skills")
@@ -323,11 +305,11 @@ router.route("/:id")
   .patch(requireJSON, async (req, res) => {
     const id = getJobId(req.params.id);
 
-    validateUpdates(req.body);
+    const updates = validateUpdateJob(req.body);
 
     const updatedJob = await updateJobAsync(
       id,
-      req.body
+      updates
     );
 
     res.status(200).json({
