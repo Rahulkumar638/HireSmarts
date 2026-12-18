@@ -1,4 +1,4 @@
-import { jobs } from "../data/jobs.mjs";
+import { jobs } from "../data/jobs.js";
 
 // Get all jobs
 export const getAllJobs = () => {

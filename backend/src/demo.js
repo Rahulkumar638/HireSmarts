@@ -5,7 +5,7 @@ import {
   filterJobsBySalary,
   getJobTitles,
   createJob
-} from "./services/jobService.mjs";
+} from "./services/jobService.js";
 
 console.log("Total jobs:");
 console.log(getAllJobs().length);

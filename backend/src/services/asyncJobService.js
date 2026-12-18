@@ -122,3 +122,4 @@ export const deleteJobAsync = async (id) => {
 
   return deletedJob;
 };
+
