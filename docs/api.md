@@ -1,117 +1,130 @@
+
 # HireSmarts API Documentation
 
 ## Overview
 
-HireSmarts provides REST-style HTTP APIs for job management, filtering, sorting and simulated resume matching.
+HireSmarts is an AI-integrated job portal under
+development, built using Node.js, Express 5,
+JavaScript ES Modules and modular routing.
 
-The current implementation uses the native Node.js HTTP module, asynchronous services and temporary in-memory data.
+## Getting Started
+
+Navigate to the backend directory:
+
+    cd backend
+    npm install
+
+Create a local environment file if it does not exist:
+
+    cp .env.example .env
+
+Start the development server:
+
+    npm run dev
+
+Start without nodemon:
+
+    npm start
 
 ## Base URL
 
-`http://localhost:3000`
+    http://localhost:3000
 
-## API Endpoints
+## Environment Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| APP_NAME | HireSmarts | Application name |
+| PORT | 3000 | Server port |
+| NODE_ENV | development | Application environment |
+
+Never commit the actual .env file.
+
+## Routing Architecture
+
+The application uses three dedicated Express routers:
+
+| Router | Mounting Path | Responsibility |
+|--------|---------------|----------------|
+| systemRoutes.js | /api | System information and debugging |
+| jobRoutes.js | /api/jobs | Job management and skills |
+| aiRoutes.js | /api/ai | Simulated resume matching |
+
+Shared route validation and HTTP utilities are
+located in src/utils/routeUtils.js.
+
+## System Endpoints
 
 | Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/health` | Check server health |
-| GET | `/api/jobs` | Retrieve all jobs |
-| GET | `/api/jobs/active` | Retrieve active jobs |
-| GET | `/api/jobs/:id` | Retrieve a specific job |
-| POST | `/api/jobs` | Create a new job |
-| PATCH | `/api/jobs/:id` | Update an existing job |
-| DELETE | `/api/jobs/:id` | Delete an existing job |
-| POST | `/api/ai/analyze-resume` | Analyze skills against one job |
-| POST | `/api/ai/match-jobs` | Analyze skills against multiple jobs |
-| POST | `/api/ai/best-match` | Find the highest matching active job |
+|--------|----------|-------------|
+| GET | /api/health | Server health check |
+| GET | /api/info | Application information |
+| GET | /api/debug/request | Development-only request inspection |
 
-## Job Filtering and Sorting
+The application information endpoint includes
+the X-App-Name response header.
 
-The GET `/api/jobs` endpoint supports the following query parameters:
+The debug endpoint is registered only when
+NODE_ENV is development.
 
-| Parameter | Description | Example |
-|---|---|---|
-| skill | Filter by required skill | React |
-| search | Search by job title | Developer |
-| minSalary | Filter by minimum salary | 30000 |
-| sort | Sort by salary | salary_asc or salary_desc |
+Example:
 
-Example request:
+    GET /api/debug/request?source=postman
 
-`GET /api/jobs?skill=React&minSalary=20000&sort=salary_desc`
+## Job Endpoints
 
-Successful response: `200 OK`
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | /api/jobs | Retrieve all jobs |
+| GET | /api/jobs/active | Retrieve active jobs |
+| GET | /api/jobs/inactive | Retrieve inactive jobs |
+| GET | /api/jobs/stats | Retrieve job statistics |
+| GET | /api/jobs/skills | Retrieve unique available skills |
+| GET | /api/jobs/:id | Retrieve a specific job |
+| GET | /api/jobs/:id/skills | Retrieve specific job skills |
+| POST | /api/jobs | Create a job |
+| PATCH | /api/jobs/:id | Update a job |
+| DELETE | /api/jobs/:id | Delete a job |
 
-```json
-{
-  "success": true,
-  "count": 1,
-  "data": [
+## Job Query Parameters
+
+| Parameter | Description |
+|-----------|-------------|
+| skill | Case-insensitive exact skill matching |
+| search | Case-insensitive title search |
+| company | Case-insensitive exact company matching |
+| minSalary | Minimum salary |
+| sort | salary_asc or salary_desc |
+
+Example:
+
+    GET /api/jobs?skill=React&sort=salary_desc
+
+Multiple filters can be combined.
+
+## Job Creation Request
+
     {
-      "id": 2,
-      "title": "Frontend Developer",
-      "company": "Web Solutions",
-      "salary": 25000,
-      "skills": ["React", "CSS"],
-      "isActive": true
+      "title": "Full Stack Developer",
+      "company": "HireSmarts",
+      "salary": 40000,
+      "skills": ["React", "Node.js", "MongoDB"]
     }
-  ]
-}
-```
 
-## Create Job
+## Job Update Request
 
-**Method:** POST
+Endpoint:
 
-**Endpoint:** `/api/jobs`
+    PATCH /api/jobs/1
 
-**Content-Type:** application/json
+Example body:
 
-Request body:
+    {
+      "salary": 45000,
+      "isActive": false
+    }
 
-```json
-{
-  "title": "Full Stack Developer",
-  "company": "HireSmarts",
-  "salary": 40000,
-  "skills": ["React", "Node.js", "MongoDB"]
-}
-```
-
-Successful response: `201 Created`
-
-```json
-{
-  "success": true,
-  "message": "Job created successfully",
-  "data": {
-    "id": 4,
-    "title": "Full Stack Developer",
-    "company": "HireSmarts",
-    "salary": 40000,
-    "skills": ["React", "Node.js", "MongoDB"],
-    "isActive": true
-  }
-}
-```
-
-The response includes a Location header identifying the created resource.
-
-## Update Job
-
-**Method:** PATCH
-
-**Endpoint:** `/api/jobs/1`
-
-Request body:
-
-```json
-{
-  "salary": 45000
-}
-```
-
-Allowed update fields:
+Allowed fields:
 
 - title
 - company
@@ -119,159 +132,179 @@ Allowed update fields:
 - skills
 - isActive
 
-Successful response: `200 OK`
+## Job Statistics
 
-The response contains the updated job object.
+Endpoint:
 
-## Delete Job
+    GET /api/jobs/stats
 
-**Method:** DELETE
+Example response on fresh startup:
 
-**Endpoint:** `/api/jobs/2`
+    {
+      "success": true,
+      "data": {
+        "totalJobs": 3,
+        "activeJobs": 2,
+        "inactiveJobs": 1,
+        "averageSalary": 35000,
+        "highestSalary": 50000,
+        "lowestSalary": 25000
+      }
+    }
 
-No request body is required.
+Statistics include active and inactive jobs.
 
-Successful response: `200 OK`
+## Individual Job Skills
 
-The response contains a success message and the deleted job object.
+Endpoint:
 
-A nonexistent job returns `404 Not Found`.
+    GET /api/jobs/1/skills
 
-## Analyze Resume
+Example response:
 
-**Method:** POST
+    {
+      "success": true,
+      "data": {
+        "jobId": 1,
+        "title": "Backend Developer",
+        "skills": ["JavaScript", "Node.js"],
+        "totalSkills": 2
+      }
+    }
 
-**Endpoint:** `/api/ai/analyze-resume`
+## Available Skills
 
-Request body:
+Endpoint:
 
-```json
-{
-  "resumeSkills": ["JavaScript", "React"],
-  "jobId": 1
-}
-```
+    GET /api/jobs/skills
 
-Successful response: `200 OK`
+Example response on fresh startup:
 
-```json
-{
-  "success": true,
-  "data": {
-    "jobTitle": "Backend Developer",
-    "matchScore": 50,
-    "matchedSkills": ["JavaScript"],
-    "missingSkills": ["Node.js"]
-  }
-}
-```
+    {
+      "success": true,
+      "count": 6,
+      "data": [
+        "CSS",
+        "Generative AI",
+        "JavaScript",
+        "Node.js",
+        "Python",
+        "React"
+      ]
+    }
 
-## Match Multiple Jobs
+Skills are extracted from all current jobs,
+deduplicated using Set and sorted alphabetically.
 
-**Method:** POST
+Duplicate detection is case-sensitive.
 
-**Endpoint:** `/api/ai/match-jobs`
+An empty job collection returns an empty array.
 
-Request body:
+## Simulated AI Endpoints
 
-```json
-{
-  "resumeSkills": ["React", "CSS"],
-  "jobIds": [1, 2, 3]
-}
-```
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | /api/ai/analyze-resume | Match skills against one job |
+| POST | /api/ai/match-jobs | Match skills against multiple jobs |
+| POST | /api/ai/best-match | Find best matching active job |
 
-Successful response: `200 OK`
+Resume analysis request:
 
-The response contains the number of results and an array of matching scores, matched skills and missing skills.
+    {
+      "resumeSkills": ["JavaScript"],
+      "jobId": 1
+    }
 
-Independent matching operations are executed concurrently using Promise.all().
+Multiple job matching request:
 
-## Best Matching Job
+    {
+      "resumeSkills": ["React"],
+      "jobIds": [1, 2, 3]
+    }
 
-**Method:** POST
+Best match request:
 
-**Endpoint:** `/api/ai/best-match`
+    {
+      "resumeSkills": ["React", "CSS"]
+    }
 
-Request body:
+## Request Headers
 
-```json
-{
-  "resumeSkills": ["React", "CSS"]
-}
-```
+POST and PATCH requests require:
 
-Successful response: `200 OK`
+    Content-Type: application/json
 
-```json
-{
-  "success": true,
-  "data": {
-    "jobTitle": "Frontend Developer",
-    "matchScore": 100,
-    "matchedSkills": ["React", "CSS"],
-    "missingSkills": []
-  }
-}
-```
+Maximum JSON request body size: 1 MB.
 
-Only active jobs are considered for this recommendation.
+## HEAD Requests
 
-If no active jobs are available, the API returns `200 OK` with `data: null`.
+GET endpoints also support HEAD requests through
+Express's automatic HEAD handling.
+
+Example:
+
+    curl -I http://localhost:3000/api/jobs
+
+HEAD responses contain response headers but
+do not contain a response body.
 
 ## HTTP Status Codes
 
-| Code | Description |
-|---|---|
+| Status | Meaning |
+|--------|---------|
 | 200 | Successful request |
 | 201 | Resource created |
-| 400 | Invalid input or malformed JSON |
-| 404 | Resource or endpoint not found |
-| 405 | HTTP method not allowed |
+| 400 | Invalid request |
+| 404 | Resource or route not found |
+| 405 | Method not allowed |
 | 413 | Request body too large |
 | 415 | Unsupported media type |
-| 500 | Unexpected server error |
+| 500 | Internal server error |
 
-## Error Response Format
+Unsupported methods on known routes return
+405 with an Allow response header.
 
-```json
-{
-  "success": false,
-  "message": "Job with ID 999 not found"
-}
-```
+## Request Logging
 
-## Running the Server
+The server logs:
 
-From the project root:
-
-```bash
-node backend/src/server.js
-```
-
-## API Testing
-
-The endpoints can be tested using Postman or curl.
-
-```bash
-curl -i http://localhost:3000/api/health
-```
+- Request timestamp in UTC
+- HTTP method
+- Request URL
+- Response status code
+- Response duration in milliseconds
 
 ## Current Limitations
 
-- Job data is stored in memory and resets when the server restarts.
-- Authentication and authorization are not yet implemented.
-- Resume matching uses rule-based skill comparison.
-- Actual LLM integration and PDF resume processing are planned for later phases.
-- The server is intended for local development and learning.
-- JSON request bodies have a 1 MB storage limit.
+- Job data is stored in memory.
+- Data resets when the server restarts.
+- Authentication and authorization are pending.
+- Resume matching uses simulated rule-based logic.
+- MongoDB and actual LLM integration are pending.
+- The server is configured for local development.
 
-## Upcoming Improvements
+## Development Progress
 
-- Express.js server migration
-- Modular routing and middleware
-- MongoDB integration
-- Authentication and role-based authorization
-- Resume upload and processing
-- Generative AI integration
-- Automated API testing
+Phase 1: Backend Fundamentals
+
+- Project requirements and architecture
+- Essential and asynchronous JavaScript
+- HTTP and REST APIs
+- Node.js, npm and Express.js
+- Environment configuration
+- Job statistics and filtering
+- Request logging
+
+Phase 2: Express.js and Backend Architecture
+
+Lesson 1:
+
+- Modular Express routers
+- Request and response objects
+- Route mounting and chaining
+- Route ordering
+- Development-only debug endpoint
+- Active and inactive job retrieval
+- Individual and available skills endpoints
+- Custom response headers
+- HEAD request support
