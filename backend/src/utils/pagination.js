@@ -12,14 +12,25 @@ export const paginate = (items, page, limit) => {
 
   const offset = (page - 1) * limit;
 
-  if (!Number.isSafeInteger(offset)) {
-    throw createHttpError(400, "Page is too large");
+  if (
+    !Number.isSafeInteger(offset) ||
+    !Number.isSafeInteger(offset + limit)
+  ) {
+    throw createHttpError(
+      400,
+      "Page is too large"
+    );
   }
 
   const data = items.slice(
     offset,
     offset + limit
   );
+
+  const hasNextPage = page < totalPages;
+
+  const hasPreviousPage =
+    page > 1 && totalPages > 0;
 
   return {
     data,
@@ -30,10 +41,17 @@ export const paginate = (items, page, limit) => {
       totalItems,
       totalPages,
 
-      hasNextPage: page < totalPages,
+      hasNextPage,
+      hasPreviousPage,
 
-      hasPreviousPage:
-        page > 1 && totalPages > 0
+      // NEW
+      nextPage: hasNextPage
+        ? page + 1
+        : null,
+
+      previousPage: hasPreviousPage
+        ? Math.min(page - 1, totalPages)
+        : null
     }
   };
 };

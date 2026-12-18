@@ -5,7 +5,17 @@ import {
   validateUpdates
 } from "../utils/routeUtils.js";
 
-// Validate a positive integer query parameter
+// Allowed fields for job projection
+const JOB_FIELDS = [
+  "id",
+  "title",
+  "company",
+  "salary",
+  "skills",
+  "isActive"
+];
+
+// Validate positive integer query parameters
 const parsePositiveInteger = (
   value,
   field,
@@ -35,7 +45,7 @@ const parsePositiveInteger = (
   return number;
 };
 
-// Validate a salary query parameter
+// Validate salary query parameters
 const parseSalary = (value, field) => {
   if (value === undefined) {
     return undefined;
@@ -57,10 +67,51 @@ const parseSalary = (value, field) => {
   return salary;
 };
 
-// Validate and convert job query parameters
+// NEW: Parse comma-separated query values
+const parseCommaSeparated = (value, field) => {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value !== "string") {
+    throw createHttpError(400, `Invalid ${field}`);
+  }
+
+  const values = value
+    .split(",")
+    .map(item => item.trim());
+
+  if (values.some(item => item === "")) {
+    throw createHttpError(400, `Invalid ${field}`);
+  }
+
+  return values;
+};
+
+// NEW: Case-insensitive skill deduplication
+const normalizeSkills = (skills) => {
+  const seen = new Set();
+  const result = [];
+
+  for (const skill of skills) {
+    const cleanedSkill = skill.trim();
+    const key = cleanedSkill.toLowerCase();
+
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(cleanedSkill);
+    }
+  }
+
+  return result;
+};
+
+// Validate job query parameters
 export const validateJobQuery = (query) => {
   const allowedFields = [
     "skill",
+    "skills",
+    "match",
     "search",
     "company",
     "minSalary",
@@ -68,7 +119,8 @@ export const validateJobQuery = (query) => {
     "isActive",
     "sort",
     "page",
-    "limit"
+    "limit",
+    "fields"
   ];
 
   // Reject unknown and repeated parameters
@@ -90,6 +142,8 @@ export const validateJobQuery = (query) => {
 
   const {
     skill,
+    skills,
+    match,
     search,
     company,
     minSalary,
@@ -97,11 +151,20 @@ export const validateJobQuery = (query) => {
     isActive,
     sort,
     page,
-    limit
+    limit,
+    fields
   } = query;
 
-  const minimum = parseSalary(minSalary, "minSalary");
-  const maximum = parseSalary(maxSalary, "maxSalary");
+  // Validate salary range
+  const minimum = parseSalary(
+    minSalary,
+    "minSalary"
+  );
+
+  const maximum = parseSalary(
+    maxSalary,
+    "maxSalary"
+  );
 
   if (
     minimum !== undefined &&
@@ -114,18 +177,21 @@ export const validateJobQuery = (query) => {
     );
   }
 
-  // Validate boolean query parameter
+  // Validate job status
   let activeStatus;
 
   if (isActive !== undefined) {
     if (isActive !== "true" && isActive !== "false") {
-      throw createHttpError(400, "Invalid job status");
+      throw createHttpError(
+        400,
+        "Invalid job status"
+      );
     }
 
     activeStatus = isActive === "true";
   }
 
-  // Validate sorting option
+  // Validate sorting
   const allowedSorts = [
     "salary_asc",
     "salary_desc",
@@ -137,20 +203,94 @@ export const validateJobQuery = (query) => {
     sort !== undefined &&
     !allowedSorts.includes(sort)
   ) {
-    throw createHttpError(400, "Invalid sorting option");
+    throw createHttpError(
+      400,
+      "Invalid sorting option"
+    );
+  }
+
+  // NEW: Multiple skills validation
+  const parsedSkills = parseCommaSeparated(
+    skills,
+    "skills"
+  );
+
+  const requiredSkills = parsedSkills
+    ? [...new Set(
+        parsedSkills.map(s => s.toLowerCase())
+      )]
+    : undefined;
+
+  // NEW: Skill matching mode
+  const matchMode = match ?? "all";
+
+  if (!["all", "any"].includes(matchMode)) {
+    throw createHttpError(
+      400,
+      "Invalid skill matching mode"
+    );
+  }
+
+  if (
+    match !== undefined &&
+    requiredSkills === undefined
+  ) {
+    throw createHttpError(
+      400,
+      "match requires the skills parameter"
+    );
+  }
+
+  // NEW: Field projection validation
+  const parsedFields = parseCommaSeparated(
+    fields,
+    "fields"
+  );
+
+  let selectedFields;
+
+  if (parsedFields !== undefined) {
+    for (const field of parsedFields) {
+      if (!JOB_FIELDS.includes(field)) {
+        throw createHttpError(
+          400,
+          `Invalid projection field: ${field}`
+        );
+      }
+    }
+
+    selectedFields = [...new Set(parsedFields)];
   }
 
   // Return validated and converted values
   return {
     skill: skill?.trim().toLowerCase(),
+    skills: requiredSkills,
+    match: matchMode,
+
     search: search?.trim().toLowerCase(),
     company: company?.trim().toLowerCase(),
+
     minSalary: minimum,
     maxSalary: maximum,
+
     isActive: activeStatus,
     sort,
-    page: parsePositiveInteger(page, "page", 1),
-    limit: parsePositiveInteger(limit, "limit", 10, 50)
+
+    page: parsePositiveInteger(
+      page,
+      "page",
+      1
+    ),
+
+    limit: parsePositiveInteger(
+      limit,
+      "limit",
+      10,
+      50
+    ),
+
+    fields: selectedFields
   };
 };
 
@@ -161,7 +301,10 @@ export const validateCreateJob = (body) => {
     typeof body !== "object" ||
     Array.isArray(body)
   ) {
-    throw createHttpError(400, "Invalid job data");
+    throw createHttpError(
+      400,
+      "Invalid job data"
+    );
   }
 
   const allowedFields = [
@@ -209,18 +352,17 @@ export const validateCreateJob = (body) => {
 
   validateSkills(skills);
 
-  // Return sanitized job data
   return {
     title: title.trim(),
     company: company.trim(),
     salary,
-    skills: [...new Set(
-      skills.map(skill => skill.trim())
-    )]
+
+    // UPDATED
+    skills: normalizeSkills(skills)
   };
 };
 
-// Validate and sanitize partial job updates
+// Validate partial job updates
 export const validateUpdateJob = (body) => {
   validateUpdates(body);
 
@@ -233,9 +375,10 @@ export const validateUpdateJob = (body) => {
   }
 
   if (Object.hasOwn(updates, "skills")) {
-    updates.skills = [...new Set(
-      updates.skills.map(skill => skill.trim())
-    )];
+    // UPDATED
+    updates.skills = normalizeSkills(
+      updates.skills
+    );
   }
 
   return updates;
